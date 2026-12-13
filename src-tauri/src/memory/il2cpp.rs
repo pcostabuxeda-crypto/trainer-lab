@@ -15,10 +15,22 @@ use crate::error::{AppError, AppResult};
 const FIELD_PARENT: u64 = 0x10;
 const FIELD_OFFSET: u64 = 0x18;
 const CLASS_NAME: u64 = 0x10;
+
+/// On són les coses dins les estructures del runtime, comptant des del punter al nom del camp.
+pub(super) struct Layout {
+    pub field_parent: u64,
+    pub field_offset: u64,
+    /// On pot ser el punter al nom dins de la classe (el primer que coincideixi)
+    pub class_name: std::ops::Range<u64>,
+    /// Els noms només són a fitxers mapejats (la metadata d'IL2CPP)
+    pub names_mapped_only: bool,
+}
+
+const LAYOUT: Layout = Layout { field_parent: FIELD_PARENT, field_offset: FIELD_OFFSET, class_name: CLASS_NAME..CLASS_NAME + 8, names_mapped_only: true };
 /// `static_fields` canvia de lloc segons la versió d'IL2CPP: es busca dins d'aquest rang.
 const STATIC_FIELDS: std::ops::Range<u64> = 0x80..0x100;
 
-/// Camí per noms, tots en format `Classe.camp` (sense espai de noms).
+/// Camí per noms, tots en format `Classe.camp` (sense espai de noms). Serveix per a IL2CPP i Mono.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
@@ -39,37 +51,61 @@ impl Il2cppPath {
     }
 }
 
-fn ptr(mem: &dyn Memory, address: u64) -> Option<u64> {
+pub(super) fn ptr(mem: &dyn Memory, address: u64) -> Option<u64> {
     let mut b = [0u8; 8];
     mem.read_bytes(address, &mut b).ok()?;
     Some(u64::from_le_bytes(b))
 }
 
-/// Adreces dels noms a la metadata (fitxer mapejat), ordenades, amb el nom que hi ha.
-fn find_names<'a>(mem: &dyn Memory, names: &[&'a str]) -> Vec<(u64, &'a str)> {
+/// Recorre les regions a trossos de `CHUNK` (+ `overlap` bytes del següent) amb un fil per nucli:
+/// llegir la memòria d'un altre procés és el coll d'ampolla (Mono pot tenir més d'1 GB).
+pub(super) fn par_chunks(mem: &dyn Memory, regions: &[super::Region], overlap: usize, f: impl Fn(u64, &[u8], usize) + Sync) {
+    let chunks: Vec<(u64, u64)> = regions
+        .iter()
+        .flat_map(|r| (r.base..r.end()).step_by(CHUNK).map(move |pos| (pos, r.end())))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                let mut buf = vec![0u8; CHUNK + overlap];
+                while let Some(&(pos, end)) = chunks.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let stride = (CHUNK as u64).min(end - pos) as usize;
+                    let len = (stride + overlap).min((end - pos) as usize);
+                    if mem.read_bytes(pos, &mut buf[..len]).is_ok() {
+                        f(pos, &buf[..len], stride);
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// Adreces dels noms a la metadata, ordenades, amb el nom que hi ha.
+pub(super) fn find_names<'a>(mem: &dyn Memory, names: &[&'a str], mapped_only: bool) -> Vec<(u64, &'a str)> {
     let needles: Vec<(Vec<u8>, &str)> = names.iter().map(|n| ([b"\0", n.as_bytes(), b"\0"].concat(), *n)).collect();
     let overlap = needles.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
-    let mut found = Vec::new();
-    for r in mem.regions(0x10000, USER_END).iter().filter(|r| r.mapped && r.committed && r.readable && !r.guard) {
-        let mut pos = r.base;
-        while pos < r.end() {
-            let stride = (CHUNK as u64).min(r.end() - pos) as usize;
-            let mut buf = vec![0u8; (stride + overlap).min((r.end() - pos) as usize)];
-            if mem.read_bytes(pos, &mut buf).is_ok() {
-                for (needle, name) in &needles {
-                    let hits = buf.windows(needle.len()).enumerate().filter(|(i, w)| *i < stride && w == needle);
-                    found.extend(hits.map(|(i, _)| (pos + i as u64 + 1, *name)));
-                }
+    let found = std::sync::Mutex::new(Vec::new());
+    let regions: Vec<_> = mem.regions(0x10000, USER_END).into_iter().filter(|r| (r.mapped || !mapped_only) && r.committed && r.readable && !r.guard).collect();
+    par_chunks(mem, &regions, overlap, |pos, buf, stride| {
+        for (needle, name) in &needles {
+            // Primer el byte més rar (la 1a lletra), després la resta
+            let hits = (0..stride.min(buf.len().saturating_sub(needle.len() - 1)))
+                .filter(|&i| buf[i + 1] == needle[1] && buf[i..i + needle.len()] == needle[..]);
+            let hits: Vec<_> = hits.map(|i| (pos + i as u64 + 1, *name)).collect();
+            if !hits.is_empty() {
+                found.lock().unwrap().extend(hits);
             }
-            pos += stride as u64;
         }
-    }
+    });
+    let mut found = found.into_inner().unwrap();
     found.sort_unstable();
     found
 }
 
 /// Classe i offset de cada pas, recorrent el heap a la recerca de `FieldInfo`.
-fn find_fields(mem: &dyn Memory, wanted: &[(&str, &str)], names: &[(u64, &str)]) -> Vec<Option<(u64, i32)>> {
+pub(super) fn find_fields(mem: &dyn Memory, wanted: &[(&str, &str)], names: &[(u64, &str)], layout: &Layout) -> Vec<Option<(u64, i32)>> {
     let mut out = vec![None; wanted.len()];
     let (Some(first), Some(last)) = (names.first(), names.last()) else { return out };
     let mut check = |field_info: u64, name: &str| {
@@ -77,37 +113,36 @@ fn find_fields(mem: &dyn Memory, wanted: &[(&str, &str)], names: &[(u64, &str)])
             if *field != name || out[i].is_some() {
                 continue;
             }
-            let Some(klass) = ptr(mem, field_info + FIELD_PARENT) else { continue };
-            let Some(class_name) = ptr(mem, klass + CLASS_NAME) else { continue };
-            let mut b = vec![0u8; class.len() + 1];
+            let Some(klass) = ptr(mem, field_info + layout.field_parent) else { continue };
+            let is_class = |slot: u64| {
+                let mut b = vec![0u8; class.len() + 1];
+                ptr(mem, klass + slot).is_some_and(|name| mem.read_bytes(name, &mut b).is_ok())
+                    && b[..class.len()] == *class.as_bytes()
+                    && b[class.len()] == 0
+            };
             let mut offset = [0u8; 4];
-            if mem.read_bytes(class_name, &mut b).is_ok()
-                && b[..class.len()] == *class.as_bytes()
-                && b[class.len()] == 0
-                && mem.read_bytes(field_info + FIELD_OFFSET, &mut offset).is_ok()
-            {
+            if layout.class_name.clone().step_by(8).any(is_class) && mem.read_bytes(field_info + layout.field_offset, &mut offset).is_ok() {
                 out[i] = Some((klass, i32::from_le_bytes(offset)));
             }
         }
     };
-    for r in mem.regions(0x10000, USER_END).iter().filter(|r| scannable(r)) {
-        let mut pos = r.base;
-        while pos < r.end() {
-            let len = (CHUNK as u64).min(r.end() - pos) as usize;
-            let mut buf = vec![0u8; len];
-            if mem.read_bytes(pos, &mut buf).is_ok() {
-                for (i, q) in buf.chunks_exact(8).enumerate() {
-                    let v = u64::from_le_bytes(q.try_into().unwrap());
-                    // El filtre de rang estalvia la cerca binària en gairebé totes les paraules
-                    if v >= first.0 && v <= last.0
-                        && let Ok(k) = names.binary_search_by_key(&v, |n| n.0)
-                    {
-                        check(pos + (i * 8) as u64, names[k].1);
-                    }
-                }
+    let regions: Vec<_> = mem.regions(0x10000, USER_END).into_iter().filter(scannable).collect();
+    let refs = std::sync::Mutex::new(Vec::new());
+    par_chunks(mem, &regions, 0, |pos, buf, _| {
+        for (i, q) in buf.as_chunks::<8>().0.iter().enumerate() {
+            let v = u64::from_le_bytes(*q);
+            // El filtre de rang estalvia la cerca binària en gairebé totes les paraules
+            if v >= first.0 && v <= last.0
+                && let Ok(k) = names.binary_search_by_key(&v, |n| n.0)
+            {
+                refs.lock().unwrap().push((pos + (i * 8) as u64, names[k].1));
             }
-            pos += len as u64;
         }
+    });
+    let mut refs = refs.into_inner().unwrap();
+    refs.sort_unstable(); // el resultat no ha de dependre de l'ordre dels fils
+    for (at, name) in refs {
+        check(at, name);
     }
     out
 }
@@ -125,14 +160,24 @@ fn static_slot(mem: &dyn Memory, klass: u64, offset: i32) -> Option<u64> {
 
 /// Punt de partida i offsets de la cadena. Car: uns segons sobre tota la memòria del joc.
 pub fn resolve(mem: &dyn Memory, path: &Il2cppPath) -> AppResult<(u64, Vec<i64>)> {
+    resolve_with(mem, path, &LAYOUT, static_slot)
+}
+
+/// El mateix per a IL2CPP i Mono: canvien les estructures i com es troba el camp estàtic.
+pub(super) fn resolve_with(
+    mem: &dyn Memory,
+    path: &Il2cppPath,
+    layout: &Layout,
+    static_slot: fn(&dyn Memory, u64, i32) -> Option<u64>,
+) -> AppResult<(u64, Vec<i64>)> {
     if mem.pointer_size() != 8 {
-        return Err(AppError::InvalidValue("els camins IL2CPP només funcionen en jocs de 64 bits".into()));
+        return Err(AppError::InvalidValue("els camins per noms de Unity només funcionen en jocs de 64 bits".into()));
     }
     let wanted = path.parts()?;
     let mut names: Vec<&str> = wanted.iter().map(|(_, f)| *f).collect();
     names.sort_unstable();
     names.dedup();
-    let found = find_fields(mem, &wanted, &find_names(mem, &names));
+    let found = find_fields(mem, &wanted, &find_names(mem, &names, layout.names_mapped_only), layout);
     let not_loaded = |name: &str| AppError::InvalidValue(format!("Encara no s'ha carregat {name}: entra a la partida i torna-ho a provar."));
     let mut steps = Vec::with_capacity(found.len());
     for (f, (class, field)) in found.iter().zip(&wanted) {

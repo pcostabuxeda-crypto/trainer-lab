@@ -11,4 +11,8 @@ module?: string, offset?: Offset, aob?: AobLocator,
 /**
  * Camí per noms en jocs Unity IL2CPP: sobreviu a les actualitzacions del joc
  */
-il2cpp?: Il2cppPath, pointers?: Array<Offset>, };
+il2cpp?: Il2cppPath, 
+/**
+ * El mateix camí per noms, en jocs Unity Mono (amb `Managed\Assembly-CSharp.dll`)
+ */
+mono?: Il2cppPath, pointers?: Array<Offset>, };

@@ -177,6 +177,22 @@ El resultat és el punt de partida i els offsets d'una cadena normal, que es gua
 triga uns 6 s). Un `FieldInfo` només existeix quan la classe s'ha carregat: al menú del joc
 pot fallar, i llavors es torna a provar cada 10 s.
 
+### El mateix en jocs Unity Mono
+
+Si el joc té `<Joc>_Data\Managed\Assembly-CSharp.dll`, és Mono. El camí s'escriu igual amb
+`"mono"` en lloc de `"il2cpp"`; ho resol [`mono::resolve`](../src-tauri/src/memory/mono.rs):
+
+1. Els noms són al heap de strings de l'assemblat, que Unity copia a memòria privada.
+2. `MonoClassField` és `{ type, name, parent, offset }`; el nom de la classe és a `MonoClass+0x48`.
+3. Els objectes comencen amb la `MonoVTable`, i la vtable amb la classe. La classe no sempre
+   apunta la seva vtable, així que es busca qui apunta la classe i, a cada candidata, el bloc
+   d'estàtics on hi ha un objecte amb aquesta vtable.
+
+La lectura de memòria va en paral·lel (un joc Mono pot tenir més d'1 GB): uns 4 s a MineMergeMatic.
+
+Un interruptor que congela un objecte que va i ve (p. ex. `MineMergeInput.pressedVein`, la veta
+que cliques) s'activa encara que ara el punter sigui nul: el `Freezer` hi escriu quan existeix.
+
 ---
 
 ## 5. Congelar valors
