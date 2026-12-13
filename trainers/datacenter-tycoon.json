@@ -1,0 +1,58 @@
+{
+  "$schema": "https://trainerlab.local/trainer.schema.json",
+  "schemaVersion": 1,
+  "id": "datacenter-tycoon",
+  "name": "DataCenter Tycoon",
+  "online": false,
+  "process": {
+    "executable": "AITycoon-Win64-Shipping.exe",
+    "arch": "x64"
+  },
+  "match": {
+    "steamAppId": 5458740
+  },
+  "versions": [],
+  "cheats": [
+    {
+      "id": "diners",
+      "name": "Diners",
+      "description": "Canvia el saldo de l'empresa.",
+      "category": "Economia",
+      "kind": "value",
+      "target": {
+        "address": { "offset": "0xa2ac4f0", "pointers": ["0x1b0", "0x4a0"] },
+        "type": "i64"
+      },
+      "default": 99999999,
+      "min": 0,
+      "max": 1000000000000
+    },
+    {
+      "id": "mes-diners",
+      "name": "+1 milió de $",
+      "description": "Afegeix 1.000.000 $ al saldo.",
+      "category": "Economia",
+      "kind": "button",
+      "target": {
+        "address": { "offset": "0xa2ac4f0", "pointers": ["0x1b0", "0x4a0"] },
+        "type": "i64"
+      },
+      "action": { "add": 1000000 },
+      "hotkey": "F5"
+    },
+    {
+      "id": "diners-infinits",
+      "name": "Diners infinits",
+      "description": "El saldo queda fix a 99.999.999 $: pots comprar sense que baixi.",
+      "category": "Economia",
+      "kind": "toggle",
+      "target": {
+        "address": { "offset": "0xa2ac4f0", "pointers": ["0x1b0", "0x4a0"] },
+        "type": "i64"
+      },
+      "on": { "freeze": 99999999 },
+      "off": "none",
+      "hotkey": "F6"
+    }
+  ]
+}
