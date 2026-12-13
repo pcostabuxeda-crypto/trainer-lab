@@ -1,0 +1,127 @@
+{
+  "$schema": "https://trainerlab.local/trainer.schema.json",
+  "schemaVersion": 1,
+  "id": "minemergematic",
+  "name": "MineMergeMatic",
+  "online": false,
+  "process": {
+    "executable": "MineMergeMatic.exe",
+    "arch": "x64"
+  },
+  "match": {
+    "steamAppId": 4976010
+  },
+  "versions": [],
+  "cheats": [
+    {
+      "id": "or",
+      "name": "Or",
+      "description": "Canvia l'or de la partida.",
+      "category": "Economia",
+      "kind": "value",
+      "target": {
+        "address": {
+          "mono": {
+            "root": "CurrencyManager.<Instance>k__BackingField",
+            "fields": [
+              "CurrencyManager.gold"
+            ]
+          }
+        },
+        "type": "i64"
+      },
+      "default": 999999999999,
+      "min": 0,
+      "max": 1000000000000000
+    },
+    {
+      "id": "mes-or",
+      "name": "+1.000 milions d'or",
+      "description": "Afegeix 1.000.000.000 d'or.",
+      "category": "Economia",
+      "kind": "button",
+      "target": {
+        "address": {
+          "mono": {
+            "root": "CurrencyManager.<Instance>k__BackingField",
+            "fields": [
+              "CurrencyManager.gold"
+            ]
+          }
+        },
+        "type": "i64"
+      },
+      "action": {
+        "add": 1000000000
+      },
+      "hotkey": "F5"
+    },
+    {
+      "id": "orbes",
+      "name": "Orbes de galacti",
+      "description": "Canvia els punts morats (orbes de galacti).",
+      "category": "Economia",
+      "kind": "value",
+      "target": {
+        "address": {
+          "mono": {
+            "root": "CurrencyManager.<Instance>k__BackingField",
+            "fields": [
+              "CurrencyManager.galactiumOrbs"
+            ]
+          }
+        },
+        "type": "i64"
+      },
+      "default": 999999,
+      "min": 0,
+      "max": 1000000000000
+    },
+    {
+      "id": "mes-orbes",
+      "name": "+1.000 orbes",
+      "description": "Afegeix 1.000 orbes de galacti.",
+      "category": "Economia",
+      "kind": "button",
+      "target": {
+        "address": {
+          "mono": {
+            "root": "CurrencyManager.<Instance>k__BackingField",
+            "fields": [
+              "CurrencyManager.galactiumOrbs"
+            ]
+          }
+        },
+        "type": "i64"
+      },
+      "action": {
+        "add": 1000
+      },
+      "hotkey": "F7"
+    },
+    {
+      "id": "minar-un-clic",
+      "name": "Mina d'un sol clic",
+      "description": "Cada veta que cliques passa a donar mineral a cada clic (queda així fins que tornes a carregar la partida).",
+      "category": "Mineria",
+      "kind": "toggle",
+      "target": {
+        "address": {
+          "mono": {
+            "root": "MineMergeInput.<Instance>k__BackingField",
+            "fields": [
+              "MineMergeInput.pressedVein",
+              "OreVein.hardness"
+            ]
+          }
+        },
+        "type": "i32"
+      },
+      "on": {
+        "freeze": 1
+      },
+      "off": "none",
+      "hotkey": "F6"
+    }
+  ]
+}
