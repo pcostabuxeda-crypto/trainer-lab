@@ -63,6 +63,8 @@ pub fn run() {
             commands::reload_trainers,
             commands::list_games,
             commands::running_games,
+            commands::launch_game,
+            commands::freeze_address,
             commands::list_game_mods,
             commands::install_game_mod,
             commands::add_manual_game,

@@ -87,6 +87,7 @@ export const onHotkeyFired = (cb: (e: HotkeyFired) => void): Promise<UnlistenFn>
 // --- Biblioteca ---
 export const listGames = (refresh = false) => invoke<GameEntry[]>("list_games", { refresh });
 export const runningGames = () => invoke<RunningGame[]>("running_games");
+export const launchGame = (gameId: string) => invoke<void>("launch_game", { gameId });
 export const listGameMods = () => invoke<GameModView[]>("list_game_mods");
 export const installGameMod = (id: string) => invoke<GameModView[]>("install_game_mod", { id });
 export const onRunningGames = (cb: (g: RunningGame[]) => void): Promise<UnlistenFn> =>
@@ -97,11 +98,15 @@ export const removeManualGame = (path: string) => invoke<GameEntry[]>("remove_ma
 
 // --- Escàner i editor ---
 export const scanFirst = (valueType: ValueType, value: number) => invoke<ScanSummary>("scan_first", { valueType, value });
+export const scanFirstAuto = (value: number) => invoke<ScanSummary>("scan_first", { valueType: "f64", value, automatic: true });
 export const scanNext = (filter: ScanFilter) => invoke<ScanSummary>("scan_next", { filter });
 export const scanResults = (offset: number, limit: number) => invoke<ScanHit[]>("scan_results", { offset, limit });
 export const scanReset = () => invoke<void>("scan_reset");
 export const scanWrite = (address: string, valueType: ValueType, value: number) =>
   invoke<MemoryReading>("scan_write", { address, valueType, value });
+/** Truc temporal (fins que es tanqui el joc). Retorna la clau per aturar-lo amb `unfreeze`. */
+export const freezeAddress = (address: string, valueType: ValueType, value: number) =>
+  invoke<string>("freeze_address", { address, valueType, value });
 export const findPointers = (address: string) => invoke<PointerCandidate[]>("find_pointers", { address });
 /** Retorna la ruta del fitxer on s'ha desat la definició. */
 export const saveCheat = (cheat: CheatDef) => invoke<string>("save_cheat", { cheat });
