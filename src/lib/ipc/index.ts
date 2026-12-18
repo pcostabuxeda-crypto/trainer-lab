@@ -19,6 +19,7 @@ import type { HotkeyFired } from "./types/HotkeyFired";
 import type { Settings } from "./types/Settings";
 import type { TrainerView } from "./types/TrainerView";
 import type { GameEntry } from "./types/GameEntry";
+import type { GameModView } from "./types/GameModView";
 import type { RunningGame } from "./types/RunningGame";
 import type { PointerCandidate } from "./types/PointerCandidate";
 import type { ScanFilter } from "./types/ScanFilter";
@@ -36,6 +37,7 @@ export type {
   ScanHit,
   ScanSummary,
   GameEntry,
+  GameModView,
   RunningGame,
   CatalogView,
   CheatInput,
@@ -85,6 +87,8 @@ export const onHotkeyFired = (cb: (e: HotkeyFired) => void): Promise<UnlistenFn>
 // --- Biblioteca ---
 export const listGames = (refresh = false) => invoke<GameEntry[]>("list_games", { refresh });
 export const runningGames = () => invoke<RunningGame[]>("running_games");
+export const listGameMods = () => invoke<GameModView[]>("list_game_mods");
+export const installGameMod = (id: string) => invoke<GameModView[]>("install_game_mod", { id });
 export const onRunningGames = (cb: (g: RunningGame[]) => void): Promise<UnlistenFn> =>
   listen<RunningGame[]>("running-games", (ev) => cb(ev.payload));
 /** Obre el selector de fitxers. `null` si l'usuari cancel·la. */

@@ -6,6 +6,7 @@ use tauri::{AppHandle, State};
 use ts_rs::TS;
 
 use crate::error::{AppError, AppResult};
+use crate::game_mods::{self, GameModView};
 use crate::games::{GameEntry, GameStore, RunningGame};
 use crate::hotkeys;
 use crate::logging::{self, LogEntry, LogLevel};
@@ -74,6 +75,19 @@ pub fn reload_trainers(store: State<'_, TrainerStore>, games: State<'_, GameStor
 #[tauri::command]
 pub async fn list_games(app: AppHandle, games: State<'_, GameStore>, refresh: Option<bool>) -> AppResult<Vec<GameEntry>> {
     Ok(games.installed(&app, refresh.unwrap_or(false)))
+}
+
+/// Mods que s'instal·len dins del joc (jocs sense trainer de memòria possible).
+#[tauri::command]
+pub async fn list_game_mods(app: AppHandle, games: State<'_, GameStore>) -> AppResult<Vec<GameModView>> {
+    Ok(game_mods::list(&games.installed(&app, false)))
+}
+
+#[tauri::command]
+pub async fn install_game_mod(app: AppHandle, games: State<'_, GameStore>, id: String) -> AppResult<Vec<GameModView>> {
+    let installed = games.installed(&app, false);
+    game_mods::install(&id, &installed)?;
+    Ok(game_mods::list(&installed))
 }
 
 #[tauri::command]

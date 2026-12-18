@@ -4,6 +4,7 @@ compile_error!("Trainer Lab només funciona a Windows (fa servir l'API Win32 per
 pub mod anticheat;
 mod commands;
 pub mod error;
+pub mod game_mods;
 pub mod games;
 mod hotkeys;
 mod logging;
@@ -62,6 +63,8 @@ pub fn run() {
             commands::reload_trainers,
             commands::list_games,
             commands::running_games,
+            commands::list_game_mods,
+            commands::install_game_mod,
             commands::add_manual_game,
             commands::remove_manual_game,
             commands::trainer_view,
