@@ -1,0 +1,10 @@
+{
+	"Name": "Trainer Lab",
+	"ID": "trainer lab",
+	"Author": "Trainer Lab",
+	"Description": "F5: +1 milió de galetes. F6: galetes infinites (mai baixen). F7: apareix una galeta daurada.",
+	"ModVersion": 1,
+	"GameVersion": 2.053,
+	"Date": "18/12/2026",
+	"Dependencies": []
+}
