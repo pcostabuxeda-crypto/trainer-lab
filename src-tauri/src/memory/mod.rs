@@ -12,6 +12,7 @@ pub mod fake;
 pub mod freeze;
 pub mod il2cpp;
 pub mod locator;
+pub mod mono;
 pub mod pointer;
 pub mod process;
 pub mod scanner;

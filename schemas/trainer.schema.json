@@ -290,7 +290,7 @@
       ]
     },
     "Il2cppPath": {
-      "description": "Camí per noms, tots en format `Classe.camp` (sense espai de noms).",
+      "description": "Camí per noms, tots en format `Classe.camp` (sense espai de noms). Serveix per a IL2CPP i Mono.",
       "type": "object",
       "properties": {
         "fields": {
@@ -340,6 +340,17 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "mono": {
+          "description": "El mateix camí per noms, en jocs Unity Mono (amb `Managed\\Assembly-CSharp.dll`)",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Il2cppPath"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "offset": {

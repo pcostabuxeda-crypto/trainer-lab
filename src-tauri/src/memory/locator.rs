@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use ts_rs::TS;
 
 use super::il2cpp::{self, Il2cppPath};
-use super::{Memory, ModuleInfo, aob, pointer};
+use super::{Memory, ModuleInfo, aob, mono, pointer};
 use crate::error::{AppError, AppResult};
 
 /// Offset amb signe. En JSON s'accepta un número (`16`) o un text (`"0x10"`, `"-0x8"`, `"16"`).
@@ -111,6 +111,10 @@ pub struct Locator {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub il2cpp: Option<Il2cppPath>,
+    /// El mateix camí per noms, en jocs Unity Mono (amb `Managed\Assembly-CSharp.dll`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mono: Option<Il2cppPath>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pointers: Vec<Offset>,
 }
@@ -136,13 +140,12 @@ pub fn resolve(mem: &dyn Memory, modules: &[ModuleInfo], loc: &Locator) -> AppRe
 /// els punters canvien quan el joc carrega una partida nova.
 pub fn resolve_chain(mem: &dyn Memory, modules: &[ModuleInfo], loc: &Locator) -> AppResult<(u64, Vec<i64>)> {
     let pointers = loc.pointers.iter().map(|o| o.0);
-    match &loc.il2cpp {
-        Some(path) => {
-            let (start, fields) = il2cpp::resolve(mem, path)?;
-            Ok((start, fields.into_iter().chain(pointers).collect()))
-        }
-        None => Ok((resolve_start(mem, modules, loc)?, pointers.collect())),
-    }
+    let by_names = match (&loc.il2cpp, &loc.mono) {
+        (Some(path), _) => il2cpp::resolve(mem, path)?,
+        (None, Some(path)) => mono::resolve(mem, path)?,
+        (None, None) => return Ok((resolve_start(mem, modules, loc)?, pointers.collect())),
+    };
+    Ok((by_names.0, by_names.1.into_iter().chain(pointers).collect()))
 }
 
 /// Només el punt de partida (mòdul + offset o AOB).

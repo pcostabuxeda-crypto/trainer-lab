@@ -205,7 +205,18 @@ impl ActiveTrainer {
                     return Ok(());
                 }
                 let on = c.on.clone().unwrap_or_default();
-                let addr = self.address(c, mem, modules)?;
+                let addr = match self.address(c, mem, modules) {
+                    // L'objecte encara no existeix (p. ex. «la veta que cliques»): es congelarà quan hi sigui
+                    Err(AppError::NullPointer { .. }) if on.freeze.is_some() && on.patch.is_none() => {
+                        let bytes = ty.encode(on.freeze.unwrap_or_default())?;
+                        self.freeze(c, 0, bytes, freezer);
+                        let rt = self.runtime.entry(c.id.clone()).or_default();
+                        rt.active = true;
+                        rt.original = None;
+                        return Ok(());
+                    }
+                    r => r?,
+                };
                 let original = if let Some(patch) = &on.patch {
                     let patch = parse_hex_bytes(patch)?;
                     let expect = parse_hex_bytes(on.expect.as_deref().unwrap_or_default())?;
@@ -310,7 +321,7 @@ impl ActiveTrainer {
                 continue;
             }
             let rt = self.runtime.entry(c.id.clone()).or_default();
-            if c.target.address.il2cpp.is_some() && rt.start.is_none() && rt.failed_at.is_some_and(|t| t.elapsed() < IL2CPP_RETRY) {
+            if (c.target.address.il2cpp.is_some() || c.target.address.mono.is_some()) && rt.start.is_none() && rt.failed_at.is_some_and(|t| t.elapsed() < IL2CPP_RETRY) {
                 continue;
             }
             let read = self.read_value(&c, mem, modules);
@@ -321,6 +332,8 @@ impl ActiveTrainer {
                     rt.error = None
                 }
                 Ok(_) => {}
+                // Un interruptor sobre un objecte que va i ve (la veta que cliques) no és cap error
+                Err(AppError::NullPointer { .. }) if c.kind == CheatKind::Toggle => rt.value = None,
                 Err(e) => {
                     rt.value = None;
                     rt.error = Some(e.to_string());
@@ -448,6 +461,21 @@ mod tests {
         let states = t.refresh(m.as_ref(), &mods);
         assert_eq!(states[0].address.as_deref(), Some("0x401c0"));
         assert_eq!(states[0].value, Some(999.0));
+    }
+
+    #[test]
+    fn freeze_waits_for_an_object_that_does_not_exist_yet() {
+        let (m, mods, mut t, f) = setup();
+        m.put_ptr(0x40100, 0); // p. ex. encara no cliques cap veta
+        assert!(t.apply("vida", CheatInput::Toggle { on: true }, m.as_ref(), &mods, &f).unwrap().active);
+        assert_eq!(t.refresh(m.as_ref(), &mods)[0].error, None);
+        m.put_ptr(0x40100, 0x40180);
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(i32_at(&m, 0x40180), 999);
+        t.apply("vida", CheatInput::Toggle { on: false }, m.as_ref(), &mods, &f).unwrap();
+        m.put(0x40180, &5i32.to_le_bytes());
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(i32_at(&m, 0x40180), 5, "deixa de congelar i no restaura res");
     }
 
     #[test]
