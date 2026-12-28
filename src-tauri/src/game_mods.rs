@@ -48,6 +48,17 @@ const MODS: &[GameMod] = &[
             ("trainerlab.gd", include_str!("../../mods/peel-the-earth/trainerlab.gd")),
         ],
     },
+    GameMod {
+        id: "click-the-button",
+        name: "Click the Button",
+        steam_app_id: "3946950",
+        dest: "",
+        keys: &[("F5", "+100.000 bilions de monedes"), ("F6", "+1.000 punts de renaixement")],
+        files: &[
+            ("override.cfg", include_str!("../../mods/click-the-button/override.cfg")),
+            ("trainerlab.gd", include_str!("../../mods/click-the-button/trainerlab.gd")),
+        ],
+    },
 ];
 
 #[derive(Debug, Clone, Serialize, TS)]
