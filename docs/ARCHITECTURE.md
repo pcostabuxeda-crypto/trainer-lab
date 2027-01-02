@@ -167,14 +167,19 @@ llegeix des de fora, sense injectar res:
     "fields": ["MoonCrewSession.bound", "MoonWorld.wallets", "TeamWallet.Balance"] } }
 ```
 
-1. Busca els noms a `global-metadata.dat`, que el joc té mapejat a memòria.
+1. Busca els noms a `global-metadata.dat`, que el joc té mapejat a memòria. Si el fitxer està
+   xifrat, els busca a la memòria privada on el joc el té llegible.
 2. Busca al heap qui hi apunta: són els `FieldInfo` (nom, tipus, classe, offset). Dues classes
    poden tenir un camp amb el mateix nom; per això s'hi compara la classe.
 3. L'arrel ha de ser un singleton: el punter és a `static_fields + offset`, i es reconeix
-   perquè l'objecte és de la mateixa classe. `static_fields` canvia segons la versió d'IL2CPP.
+   perquè l'objecte és de la mateixa classe, o de la del primer camp (`Game.World` → `bl.Player`).
+   `static_fields` canvia segons la versió d'IL2CPP.
 
-El resultat és el punt de partida i els offsets d'una cadena normal, que es guarden (la cerca
-triga uns 6 s). Un `FieldInfo` només existeix quan la classe s'ha carregat: al menú del joc
+Al primer camp, `*` vol dir «la classe de l'objecte de l'arrel» (`*.Player`): serveix quan el nom de
+la classe està ofuscat i canvia a cada versió. `camp[0]` és el primer element d'una `List<T>`.
+
+El resultat és el punt de partida i els offsets d'una cadena normal, que es guarden. Tots els trucs
+es busquen en una sola passada (uns 6 s, tant si n'hi ha un com dotze). Un `FieldInfo` només existeix quan la classe s'ha carregat: al menú del joc
 pot fallar, i llavors es torna a provar cada 10 s.
 
 ### El mateix en jocs Unity Mono

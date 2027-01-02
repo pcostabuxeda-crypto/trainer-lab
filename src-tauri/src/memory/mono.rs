@@ -7,7 +7,7 @@
 //! - Els camps estàtics són en un bloc a part que la `MonoVTable` assenyala després dels mètodes.
 
 use super::Memory;
-use super::il2cpp::{Il2cppPath, Layout, par_chunks, ptr, resolve_with};
+use super::il2cpp::{Chain, Il2cppPath, Layout, par_chunks, ptr, resolve_all_with};
 use super::scanner::{USER_END, scannable};
 use crate::error::AppResult;
 
@@ -22,9 +22,9 @@ const LAYOUT: Layout = Layout {
 /// mètodes, més lluny).
 const VTABLE_SPAN: u64 = 0x2000;
 
-/// Punt de partida i offsets de la cadena. Car: uns segons sobre tota la memòria del joc.
-pub fn resolve(mem: &dyn Memory, path: &Il2cppPath) -> AppResult<(u64, Vec<i64>)> {
-    resolve_with(mem, path, &LAYOUT, static_slot)
+/// Punt de partida i offsets de cada cadena. Car: uns segons sobre tota la memòria del joc.
+pub fn resolve_all(mem: &dyn Memory, paths: &[&Il2cppPath]) -> Vec<AppResult<Chain>> {
+    resolve_all_with(mem, paths, &LAYOUT, static_slot)
 }
 
 /// Adreces que contenen `klass`: les `MonoVTable` hi són (comencen amb la classe), però la
@@ -45,8 +45,8 @@ fn refs_to(mem: &dyn Memory, klass: u64) -> Vec<u64> {
 }
 
 /// On és el punter del singleton: `estàtics + offset`, on hi ha un objecte de la mateixa classe.
-// shortcut: només arrels singleton (l'objecte és de la classe del camp), com a IL2CPP.
-fn static_slot(mem: &dyn Memory, klass: u64, offset: i32) -> Option<u64> {
+// shortcut: només arrels singleton (l'objecte és de la classe del camp); per a altres caldria buscar la vtable de la classe del primer camp.
+fn static_slot(mem: &dyn Memory, klass: u64, offset: i32, _owners: &[u64]) -> Option<(u64, u64)> {
     let offset = u64::try_from(offset).ok()?;
     // `element_class` (+0) apunta a la mateixa classe: no és cap vtable
     refs_to(mem, klass).into_iter().filter(|vt| *vt != klass).find_map(|vt| {
@@ -57,7 +57,7 @@ fn static_slot(mem: &dyn Memory, klass: u64, offset: i32) -> Option<u64> {
             let statics = u64::from_le_bytes(*q);
             let slot = statics.checked_add(offset).filter(|_| statics >= 0x10000 && statics % 8 == 0)?;
             let object = ptr(mem, slot)?;
-            (object != 0 && object != vt && ptr(mem, object) == Some(vt)).then_some(slot)
+            (object != 0 && object != vt && ptr(mem, object) == Some(vt)).then_some((slot, klass))
         })
     })
 }
@@ -67,6 +67,10 @@ mod tests {
     use super::*;
     use crate::memory::fake::FakeMemory;
     use crate::memory::pointer;
+
+    fn resolve(mem: &dyn Memory, path: &Il2cppPath) -> AppResult<Chain> {
+        resolve_all(mem, &[path]).remove(0)
+    }
 
     /// Les regions es recorren des de 0x10000
     const HEAP: u64 = 0x10000;
@@ -142,7 +146,7 @@ fn reads_minemergematic() {
     let game = Process::open(pid).unwrap();
     let t = std::time::Instant::now();
     let gold = Il2cppPath { root: "CurrencyManager.<Instance>k__BackingField".into(), fields: vec!["CurrencyManager.gold".into()] };
-    let (start, offsets) = resolve(&game, &gold).unwrap();
+    let (start, offsets) = resolve_all(&game, &[&gold]).remove(0).unwrap();
     let mut b = [0u8; 8];
     game.read_bytes(pointer::resolve(&game, start, &offsets).unwrap(), &mut b).unwrap();
     eprintln!("or = {} ({offsets:x?}, {:?})", i64::from_le_bytes(b), t.elapsed());
@@ -150,6 +154,6 @@ fn reads_minemergematic() {
         root: "MineMergeInput.<Instance>k__BackingField".into(),
         fields: vec!["MineMergeInput.pressedVein".into(), "OreVein.hardness".into()],
     };
-    let (start, offsets) = resolve(&game, &vein).unwrap();
+    let (start, offsets) = resolve_all(&game, &[&vein]).remove(0).unwrap();
     eprintln!("veta premuda: {:?} ({offsets:x?})", pointer::resolve(&game, start, &offsets));
 }

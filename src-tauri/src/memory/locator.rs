@@ -8,7 +8,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use ts_rs::TS;
 
-use super::il2cpp::{self, Il2cppPath};
+use super::il2cpp::{self, Chain, Il2cppPath};
 use super::{Memory, ModuleInfo, aob, mono, pointer};
 use crate::error::{AppError, AppResult};
 
@@ -131,21 +131,32 @@ pub fn find_module<'a>(modules: &'a [ModuleInfo], name: Option<&str>) -> AppResu
 }
 
 pub fn resolve(mem: &dyn Memory, modules: &[ModuleInfo], loc: &Locator) -> AppResult<u64> {
-    let (start, offsets) = resolve_chain(mem, modules, loc)?;
+    let (start, offsets) = resolve_chains(mem, modules, &[loc]).remove(0)?;
     pointer::resolve(mem, start, &offsets)
 }
 
-/// Punt de partida i offsets de la cadena. És la part cara (l'escaneig) i no canvia mentre el
+/// Punt de partida i offsets de cada cadena, tots alhora (els noms d'Unity es busquen en una sola
+/// passada). És la part cara (l'escaneig) i no canvia mentre el
 /// joc està obert, així que es pot guardar; la cadena es torna a recórrer a cada ús, perquè
 /// els punters canvien quan el joc carrega una partida nova.
-pub fn resolve_chain(mem: &dyn Memory, modules: &[ModuleInfo], loc: &Locator) -> AppResult<(u64, Vec<i64>)> {
-    let pointers = loc.pointers.iter().map(|o| o.0);
-    let by_names = match (&loc.il2cpp, &loc.mono) {
-        (Some(path), _) => il2cpp::resolve(mem, path)?,
-        (None, Some(path)) => mono::resolve(mem, path)?,
-        (None, None) => return Ok((resolve_start(mem, modules, loc)?, pointers.collect())),
-    };
-    Ok((by_names.0, by_names.1.into_iter().chain(pointers).collect()))
+pub fn resolve_chains(mem: &dyn Memory, modules: &[ModuleInfo], locs: &[&Locator]) -> Vec<AppResult<Chain>> {
+    let il2cpp: Vec<_> = locs.iter().filter_map(|l| l.il2cpp.as_ref()).collect();
+    let mono: Vec<_> = locs.iter().filter(|l| l.il2cpp.is_none()).filter_map(|l| l.mono.as_ref()).collect();
+    let (mut il2cpp, mut mono) = (il2cpp::resolve_all(mem, &il2cpp).into_iter(), mono::resolve_all(mem, &mono).into_iter());
+    locs.iter()
+        .map(|loc| {
+            let by_names = if loc.il2cpp.is_some() {
+                il2cpp.next()
+            } else if loc.mono.is_some() {
+                mono.next()
+            } else {
+                None
+            };
+            let (start, mut offsets) = by_names.unwrap_or_else(|| Ok((resolve_start(mem, modules, loc)?, Vec::new())))?;
+            offsets.extend(loc.pointers.iter().map(|o| o.0));
+            Ok((start, offsets))
+        })
+        .collect()
 }
 
 /// Només el punt de partida (mòdul + offset o AOB).

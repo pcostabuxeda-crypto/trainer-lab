@@ -336,3 +336,19 @@ canvien, el localitzador `il2cpp` els llegeix directament de les estructures de 
 (vegeu docs/ARCHITECTURE.md §4). Si un nom desapareix, el truc dona error en lloc d'escriure.
 
 Provat contra el joc amb el test ignorat `il2cpp_path`: 6 s, offsets iguals als trobats a mà.
+
+## 2 gen 2027 — Quadrillion Carrots
+
+Trainer nou amb 12 trucs (`trainers/quadrillion-carrots.json`): preu de venda, sort, mans, jugador i font.
+
+- El joc porta Anti-Cheat Toolkit: monedes, claus, mandràgores i punts definitius són `ObscuredX`
+  (xifrats amb hash). **Decisió**: no s'hi escriu (cap bypass d'anti-cheat). Els trucs només toquen
+  valors en clar, i les monedes arriben venent pastanagues.
+- `global-metadata.dat` és xifrat (`GMEV`) i la classe del món té el nom ofuscat (`bl`): d'aquí surten la
+  cerca a memòria privada, l'arrel d'una altra classe, `*` i `camp[0]` (docs/ARCHITECTURE.md §4).
+- Tots els camins es resolen en una passada: 5,9 s per a 12 trucs en un joc de 6,5 GB.
+- Quan un truc es localitza en un reintent, ara s'esborra l'error d'abans.
+
+**Verificat** contra el joc obert: els 12 valors es llegeixen, aguanten 0,7 s i es restauren.
+L'usuari confirma que funcionen dins del joc.
+**Pendent**: provar el localitzador nou amb Moon Sweepers, Lost Bitcoin i MineMergeMatic oberts.

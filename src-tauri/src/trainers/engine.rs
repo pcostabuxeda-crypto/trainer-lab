@@ -13,7 +13,8 @@ use ts_rs::TS;
 use super::model::{CheatDef, CheatKind, ToggleOff, TrainerDef};
 use crate::error::{AppError, AppResult};
 use crate::memory::freeze::Freezer;
-use crate::memory::{locator, pointer};
+use crate::memory::locator::{self, Locator};
+use crate::memory::pointer;
 use crate::memory::value::{ValueType, parse_hex_bytes};
 use crate::memory::{Memory, ModuleInfo, WriteMode};
 
@@ -87,11 +88,17 @@ struct Runtime {
     start: Option<(u64, Vec<i64>)>,
     /// Última vegada que s'ha intentat localitzar sense èxit
     failed_at: Option<Instant>,
+    locate_error: Option<AppError>,
     active: bool,
     original: Option<Vec<u8>>,
     value: Option<f64>,
     address: Option<u64>,
     error: Option<String>,
+}
+
+/// Es localitza pels noms de Unity (car: cal recórrer tota la memòria).
+fn by_names(c: &CheatDef) -> bool {
+    c.target.address.il2cpp.is_some() || c.target.address.mono.is_some()
 }
 
 pub struct ActiveTrainer {
@@ -104,26 +111,40 @@ impl ActiveTrainer {
     /// Resol el punt de partida de cada truc. Els que fallen queden amb l'error i es
     /// tornen a provar quan l'usuari els fa servir.
     pub fn new(def: TrainerDef, version: VersionInfo, mem: &dyn Memory, modules: &[ModuleInfo]) -> Self {
+        let mut trainer = Self { def, version, runtime: BTreeMap::new() };
+        trainer.locate(mem, modules, |_| true);
+        trainer
+    }
+
+    /// Localitza alhora els trucs que encara no tenen punt de partida i que compleixen `which`.
+    fn locate(&mut self, mem: &dyn Memory, modules: &[ModuleInfo], which: impl Fn(&CheatDef) -> bool) {
         // Els trucs amb la mateixa adreça només es busquen un cop
-        let mut known = BTreeMap::new();
-        let runtime = def
-            .cheats
-            .iter()
-            .map(|c| {
-                let chain = known
-                    .entry(format!("{:?}", c.target.address))
-                    .or_insert_with(|| locator::resolve_chain(mem, modules, &c.target.address).map_err(|e| e.to_string()));
-                let rt = match chain {
-                    Ok(chain) => Runtime { start: Some(chain.clone()), ..Default::default() },
-                    Err(e) => {
-                        tracing::warn!(cheat = %c.id, "no s'ha pogut localitzar: {e}");
-                        Runtime { error: Some(e.clone()), failed_at: Some(Instant::now()), ..Default::default() }
+        let mut pending: BTreeMap<String, (&Locator, Vec<&str>)> = BTreeMap::new();
+        for c in self.def.cheats.iter().filter(|c| which(c)) {
+            if self.runtime.get(&c.id).is_none_or(|rt| rt.start.is_none()) {
+                let address = &c.target.address;
+                pending.entry(format!("{address:?}")).or_insert((address, Vec::new())).1.push(&c.id);
+            }
+        }
+        let locators: Vec<_> = pending.values().map(|(l, _)| *l).collect();
+        let found = locator::resolve_chains(mem, modules, &locators);
+        for ((_, ids), chain) in pending.values().zip(found) {
+            for id in ids {
+                let rt = self.runtime.entry(id.to_string()).or_default();
+                match &chain {
+                    Ok(chain) => {
+                        rt.start = Some(chain.clone());
+                        rt.error = None;
                     }
-                };
-                (c.id.clone(), rt)
-            })
-            .collect();
-        Self { def, version, runtime }
+                    Err(e) => {
+                        tracing::warn!(cheat = %id, "no s'ha pogut localitzar: {e}");
+                        rt.error = Some(e.to_string());
+                        rt.locate_error = Some(e.clone());
+                        rt.failed_at = Some(Instant::now());
+                    }
+                }
+            }
+        }
     }
 
     pub fn cheat(&self, id: &str) -> AppResult<&CheatDef> {
@@ -147,12 +168,14 @@ impl ActiveTrainer {
 
     /// Adreça actual del truc: punt de partida (guardat) + cadena de punters.
     fn address(&mut self, cheat: &CheatDef, mem: &dyn Memory, modules: &[ModuleInfo]) -> AppResult<u64> {
-        let rt = self.runtime.entry(cheat.id.clone()).or_default();
-        if rt.start.is_none() {
-            rt.failed_at = Some(Instant::now());
-            rt.start = Some(locator::resolve_chain(mem, modules, &cheat.target.address)?);
+        if self.runtime.get(&cheat.id).is_none_or(|rt| rt.start.is_none()) {
+            // Els camins per noms, tots de cop: el que costa és llegir la memòria, no cada truc
+            self.locate(mem, modules, |c| c.id == cheat.id || (by_names(c) && by_names(cheat)));
         }
-        let Some((start, offsets)) = &rt.start else { unreachable!() };
+        let rt = self.runtime.entry(cheat.id.clone()).or_default();
+        let Some((start, offsets)) = &rt.start else {
+            return Err(rt.locate_error.clone().unwrap_or(AppError::NotAttached));
+        };
         let addr = pointer::resolve(mem, *start, offsets)?;
         rt.address = Some(addr);
         Ok(addr)
@@ -321,7 +344,7 @@ impl ActiveTrainer {
                 continue;
             }
             let rt = self.runtime.entry(c.id.clone()).or_default();
-            if (c.target.address.il2cpp.is_some() || c.target.address.mono.is_some()) && rt.start.is_none() && rt.failed_at.is_some_and(|t| t.elapsed() < IL2CPP_RETRY) {
+            if by_names(&c) && rt.start.is_none() && rt.failed_at.is_some_and(|t| t.elapsed() < IL2CPP_RETRY) {
                 continue;
             }
             let read = self.read_value(&c, mem, modules);

@@ -1,0 +1,297 @@
+{
+  "$schema": "https://trainerlab.local/trainer.schema.json",
+  "schemaVersion": 1,
+  "id": "quadrillion-carrots",
+  "name": "Quadrillion Carrots",
+  "online": false,
+  "process": {
+    "executable": "Quadrillion_Carrots.exe",
+    "arch": "x64"
+  },
+  "match": {
+    "steamAppId": 5152560
+  },
+  "versions": [],
+  "cheats": [
+    {
+      "id": "pastanagues-or",
+      "name": "Pastanagues d'or",
+      "description": "Cada pastanaga que venguis val 1.000.000 de monedes.",
+      "category": "Diners",
+      "kind": "toggle",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.<CarrotSellPrice>k__BackingField"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "on": {
+        "freeze": 1000000
+      },
+      "off": "restore",
+      "hotkey": "F5"
+    },
+    {
+      "id": "preu",
+      "name": "Preu de cada pastanaga",
+      "description": "Posa el preu que vulguis. Torna al normal quan compres una millora de preu o reinicies el joc.",
+      "category": "Diners",
+      "kind": "value",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.<CarrotSellPrice>k__BackingField"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "default": 1000,
+      "min": 0,
+      "max": 1000000000000
+    },
+    {
+      "id": "sort",
+      "name": "Sort al 100 %",
+      "description": "La sort et toca sempre, en lloc de només de tant en tant.",
+      "category": "Diners",
+      "kind": "toggle",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.Player",
+              "PlayerCharacter.LuckProcChance"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "on": {
+        "freeze": 1
+      },
+      "off": "restore",
+      "hotkey": "F6"
+    },
+    {
+      "id": "moneda-sort",
+      "name": "Monedes per cop de sort",
+      "description": "Quantes monedes et dona cada cop de sort. Combina-ho amb «Sort al 100 %».",
+      "category": "Diners",
+      "kind": "value",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.Player",
+              "PlayerCharacter.LuckCoinValue"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "default": 1000,
+      "min": 0,
+      "max": 1000000000000
+    },
+    {
+      "id": "mans-mal",
+      "name": "Força",
+      "description": "Com més força, menys cops per arrencar cada pastanaga.",
+      "category": "Mans",
+      "kind": "slider",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.Tools",
+              "ToolSelector.<All>k__BackingField[0]",
+              "Tool._stats",
+              "ToolStats.Damage"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "min": 1,
+      "max": 10000,
+      "step": 10,
+      "default": 60
+    },
+    {
+      "id": "mans-rapidesa",
+      "name": "Rapidesa",
+      "description": "Cops per segon.",
+      "category": "Mans",
+      "kind": "slider",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.Tools",
+              "ToolSelector.<All>k__BackingField[0]",
+              "Tool._stats",
+              "ToolStats.HarvestRate"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "min": 1,
+      "max": 30,
+      "step": 0.5,
+      "default": 2.5
+    },
+    {
+      "id": "mans-pastanagues",
+      "name": "Pastanagues per cop",
+      "description": "Quantes pastanagues arrenques alhora.",
+      "category": "Mans",
+      "kind": "slider",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.Tools",
+              "ToolSelector.<All>k__BackingField[0]",
+              "Tool._stats",
+              "ToolStats.MaxDamageCount"
+            ]
+          }
+        },
+        "type": "i32"
+      },
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "default": 2
+    },
+    {
+      "id": "mans-abast",
+      "name": "Abast",
+      "description": "Fins on arriben les mans.",
+      "category": "Mans",
+      "kind": "slider",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.Tools",
+              "ToolSelector.<All>k__BackingField[0]",
+              "Tool._stats",
+              "ToolStats.Reach"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "min": 1,
+      "max": 30,
+      "step": 0.5,
+      "default": 3
+    },
+    {
+      "id": "velocitat",
+      "name": "Velocitat corrent",
+      "description": "Cal haver desbloquejat córrer.",
+      "category": "Jugador",
+      "kind": "slider",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.Player",
+              "PlayerCharacter.SprintSpeed"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "min": 1,
+      "max": 50,
+      "step": 1,
+      "default": 7
+    },
+    {
+      "id": "salt",
+      "name": "Alçada del salt",
+      "description": "En metres.",
+      "category": "Jugador",
+      "kind": "slider",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.Player",
+              "PlayerCharacter.JumpHeight"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "min": 0.5,
+      "max": 30,
+      "step": 0.5,
+      "default": 1
+    },
+    {
+      "id": "font-sense-espera",
+      "name": "Font sense espera",
+      "description": "Pots beure de la font una vegada rere l'altra.",
+      "category": "Font",
+      "kind": "toggle",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.<FountainCooldownMultiplier>k__BackingField"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "on": {
+        "freeze": 0
+      },
+      "off": "restore"
+    },
+    {
+      "id": "font-llarga",
+      "name": "Efecte de la font molt llarg",
+      "description": "L'efecte de la font dura moltíssim més.",
+      "category": "Font",
+      "kind": "toggle",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.<FountainBuffDurationMultiplier>k__BackingField"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "on": {
+        "freeze": 100
+      },
+      "off": "restore"
+    }
+  ]
+}
