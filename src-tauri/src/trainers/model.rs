@@ -269,6 +269,9 @@ pub fn validate(def: &TrainerDef) -> Result<(), Vec<String>> {
             if let Some(Err(e)) = path.as_ref().map(|path| path.parts().map(|_| ())) {
                 err(p(&format!("target.address.{name}")), &e.to_string());
             }
+            if path.as_ref().is_some_and(|path| path.has_all_items()) && c.kind != CheatKind::Value {
+                err(p(&format!("target.address.{name}")), "`[*]` només es pot fer servir amb kind `value`");
+            }
         }
         if let Some(aob) = &a.aob
             && let Err(e) = aob.pattern.parse::<Pattern>()
@@ -436,7 +439,9 @@ mod tests {
                {{ "id": "s", "name": "x", "kind": "slider", {ADDR}, "min": 5, "max": 1 }},
                {{ "id": "s", "name": "x", "kind": "button", {ADDR}, "action": {{ "add": 1, "set": 2 }}, "hotkey": "F1" }},
                {{ "id": "p", "name": "x", "kind": "toggle", {ADDR}, "on": {{ "patch": "90 90", "expect": "FF" }}, "hotkey": "f1" }},
-               {{ "id": "r", "name": "x", "kind": "value", {ADDR}, "default": 1e12 }}"#
+               {{ "id": "r", "name": "x", "kind": "value", {ADDR}, "default": 1e12 }},
+               {{ "id": "t", "name": "x", "kind": "toggle", "on": {{ "write": 1 }},
+                  "target": {{ "address": {{ "il2cpp": {{ "root": "A.b", "fields": ["A.c[*]", "D.e"] }} }}, "type": "i32" }} }}"#
         ));
         let has = |s: &str| e.iter().any(|x| x.contains(s));
         assert!(has("cheats[0].id"), "{e:?}");
@@ -448,6 +453,7 @@ mod tests {
         assert!(has("cheats[3].on.expect"), "longitud diferent: {e:?}");
         assert!(has("cheats[3].hotkey: la drecera «f1» ja"), "{e:?}");
         assert!(has("cheats[4].default"), "fora de rang d'i32: {e:?}");
+        assert!(has("cheats[5].target.address.il2cpp: `[*]`"), "un toggle no sabria restaurar-los: {e:?}");
     }
 
     #[test]

@@ -98,7 +98,7 @@ struct Runtime {
 
 /// Es localitza pels noms de Unity (car: cal recórrer tota la memòria).
 fn by_names(c: &CheatDef) -> bool {
-    c.target.address.il2cpp.is_some() || c.target.address.mono.is_some()
+    c.target.address.by_names().is_some()
 }
 
 pub struct ActiveTrainer {
@@ -280,7 +280,14 @@ impl ActiveTrainer {
                 }
                 let bytes = ty.encode(value)?;
                 let addr = self.address(c, mem, modules)?;
-                mem.write_bytes(addr, &bytes, WriteMode::Data)?;
+                match (c.target.address.by_names(), self.runtime.get(&c.id).and_then(|rt| rt.start.as_ref())) {
+                    (Some(path), Some(chain)) if path.has_all_items() => {
+                        for addr in path.all_items(mem, chain)? {
+                            mem.write_bytes(addr, &bytes, WriteMode::Data)?;
+                        }
+                    }
+                    _ => mem.write_bytes(addr, &bytes, WriteMode::Data)?,
+                }
                 if c.kind == CheatKind::Slider && c.freeze == Some(true) {
                     self.freeze(c, addr, bytes, freezer);
                     self.runtime.entry(c.id.clone()).or_default().active = true;

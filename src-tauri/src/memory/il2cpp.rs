@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::Memory;
+use super::{Memory, pointer};
 use super::scanner::{CHUNK, USER_END, scannable};
 use crate::error::{AppError, AppResult};
 
@@ -38,8 +38,8 @@ pub struct Il2cppPath {
     /// Camp estàtic on comença el camí: el singleton del joc
     pub root: String,
     /// Camps a seguir a partir de l'objecte, l'últim és el valor. `camp[0]` és el primer element
-    /// d'una llista. Al primer camp, `*` vol dir «la classe de l'objecte de l'arrel» (per si el nom
-    /// de la classe està ofuscat).
+    /// d'una llista i `camp[*]` són tots (només per a trucs `value`). Al primer camp, `*` vol dir
+    /// «la classe de l'objecte de l'arrel» (per si el nom de la classe està ofuscat).
     pub fields: Vec<String>,
 }
 
@@ -52,6 +52,9 @@ const ANY_CLASS: &str = "*";
 /// `List<T>._items` i el primer element d'un array: no canvien entre versions d'Unity
 const LIST_ITEMS: i64 = 0x10;
 const ARRAY_DATA: i64 = 0x20;
+/// De `List<T>._items` a `List<T>._size`
+const ITEMS_TO_SIZE: u64 = 8;
+const ALL_ITEMS: &str = "[*]";
 
 impl Il2cppPath {
     /// `(classe, camp, índex de la llista)` de cada pas, l'arrel primer.
@@ -62,12 +65,36 @@ impl Il2cppPath {
             .map(|(i, s)| {
                 let (class, field) = s.split_once('.').filter(|(class, _)| *class != ANY_CLASS || i == 1)?;
                 match field.strip_suffix(']').and_then(|f| f.rsplit_once('[')) {
+                    Some((list, "*")) => Some((class, list, Some(0))),
                     Some((list, n)) => Some((class, list, Some(n.parse().ok()?))),
                     None => Some((class, field, None)),
                 }
             })
             .zip(std::iter::once(&self.root).chain(&self.fields))
             .map(|(part, s)| part.ok_or_else(|| AppError::InvalidValue(format!("«{s}» no és `Classe.camp`"))))
+            .collect()
+    }
+
+    pub fn has_all_items(&self) -> bool {
+        self.fields.iter().any(|f| f.ends_with(ALL_ITEMS))
+    }
+
+    /// Adreça del valor a cada element de `camp[*]`, a partir de la cadena del primer.
+    // shortcut: només un `[*]` per camí; per a llistes dins de llistes caldria fer-ho recursiu.
+    pub fn all_items(&self, mem: &dyn Memory, (start, offsets): &Chain) -> AppResult<Vec<u64>> {
+        let Some(list) = self.fields.iter().position(|f| f.ends_with(ALL_ITEMS)) else {
+            return Ok(vec![pointer::resolve(mem, *start, offsets)?]);
+        };
+        // Cada pas amb índex ocupa tres offsets: el camp, `_items` i l'element
+        let element = self.fields[..=list].iter().map(|f| if f.ends_with(']') { 3 } else { 1 }).sum::<usize>() - 1;
+        let mut size = [0u8; 4];
+        mem.read_bytes(pointer::resolve(mem, *start, &offsets[..element])? + ITEMS_TO_SIZE, &mut size)?;
+        let mut offsets = offsets.clone();
+        (0..i32::from_le_bytes(size) as i64)
+            .map(|i| {
+                offsets[element] = ARRAY_DATA + 8 * i;
+                pointer::resolve(mem, *start, &offsets)
+            })
             .collect()
     }
 }
@@ -255,7 +282,7 @@ pub(super) fn resolve_all_with(
 mod tests {
     use super::*;
     use crate::memory::fake::FakeMemory;
-    use crate::memory::{Region, WriteMode, pointer};
+    use crate::memory::{Region, WriteMode};
 
     /// Metadata mapejada + heap, com en un joc de debò.
     struct Game {
@@ -367,6 +394,9 @@ mod tests {
         m.put_ptr(object + 0x18, list);
         m.put_ptr(list + 0x10, array);
         m.put_ptr(array + 0x28, second);
+        let first = META + 0xB00;
+        m.put_ptr(array + 0x20, first);
+        m.put(list + 0x18, &2i32.to_le_bytes());
 
         let damage = Il2cppPath { root: "Game.World".into(), fields: vec!["*.tools[1]".into(), "Tool.damage".into()] };
         let missing = Il2cppPath { root: "Game.World".into(), fields: vec!["*.nope".into()] };
@@ -374,6 +404,9 @@ mod tests {
         assert!(found[0].is_err(), "un camí dolent no espatlla els altres");
         let (start, offsets) = found[1].as_ref().unwrap();
         assert_eq!(pointer::resolve(&m, *start, offsets).unwrap(), second + 0x1C);
+        let all = Il2cppPath { root: "Game.World".into(), fields: vec!["*.tools[*]".into(), "Tool.damage".into()] };
+        assert_eq!(all.all_items(&m, &resolve(&m, &all).unwrap()).unwrap(), [first + 0x1C, second + 0x1C]);
+        assert_eq!(damage.all_items(&m, found[1].as_ref().unwrap()).unwrap(), [second + 0x1C], "sense `[*]`, només el seu");
         for bad in ["Tool.x[a]", "*.x"] {
             assert!(Il2cppPath { root: "Game.World".into(), fields: vec!["*.tools".into(), bad.into()] }.parts().is_err(), "{bad}");
         }

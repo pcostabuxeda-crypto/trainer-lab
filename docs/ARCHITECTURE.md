@@ -177,6 +177,8 @@ llegeix des de fora, sense injectar res:
 
 Al primer camp, `*` vol dir «la classe de l'objecte de l'arrel» (`*.Player`): serveix quan el nom de
 la classe està ofuscat i canvia a cada versió. `camp[0]` és el primer element d'una `List<T>`.
+`camp[*]` són tots: el valor s'escriu a cada element i la UI mostra el del primer. Només per a
+`kind: value`, perquè no es guarden els valors originals.
 
 El resultat és el punt de partida i els offsets d'una cadena normal, que es guarden. Tots els trucs
 es busquen en una sola passada (uns 6 s, tant si n'hi ha un com dotze). Un `FieldInfo` només existeix quan la classe s'ha carregat: al menú del joc

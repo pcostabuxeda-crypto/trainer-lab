@@ -294,7 +294,7 @@
       "type": "object",
       "properties": {
         "fields": {
-          "description": "Camps a seguir a partir de l'objecte, l'últim és el valor. `camp[0]` és el primer element\nd'una llista. Al primer camp, `*` vol dir «la classe de l'objecte de l'arrel» (per si el nom\nde la classe està ofuscat).",
+          "description": "Camps a seguir a partir de l'objecte, l'últim és el valor. `camp[0]` és el primer element\nd'una llista i `camp[*]` són tots (només per a trucs `value`). Al primer camp, `*` vol dir\n«la classe de l'objecte de l'arrel» (per si el nom de la classe està ofuscat).",
           "type": "array",
           "items": {
             "type": "string"

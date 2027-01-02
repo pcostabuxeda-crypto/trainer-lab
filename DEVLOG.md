@@ -358,3 +358,7 @@ estadístiques ignoren els imports ≤ 0 i en carregar la partida fa `max(0, sal
 menú i tornar a entrar. L'usuari confirma que la venda resta monedes;
 el pas a 0 en tornar a entrar encara no s'ha vist. El truc `preu` («Puja o baixa monedes») ara admet
 imports negatius, i «Monedes a 0» resta 10⁹ per pastanaga en lloc de 10¹⁵, que era massa.
+
+**Robots i balisa** (7 trucs): capacitat, rapidesa i abast de tots els robots alhora, i quatre valors de la balisa.
+Nou al localitzador: `camp[*]` escriu el valor a tots els elements d'una llista (només `kind: value`, perquè no
+es guarden els originals). Provat amb el joc obert: arriba als 14 robots i aguanta; falta veure'n l'efecte jugant.

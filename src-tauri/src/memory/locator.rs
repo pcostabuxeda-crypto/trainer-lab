@@ -119,6 +119,13 @@ pub struct Locator {
     pub pointers: Vec<Offset>,
 }
 
+impl Locator {
+    /// Camí pels noms d'Unity, si en fa servir.
+    pub fn by_names(&self) -> Option<&Il2cppPath> {
+        self.il2cpp.as_ref().or(self.mono.as_ref())
+    }
+}
+
 pub fn find_module<'a>(modules: &'a [ModuleInfo], name: Option<&str>) -> AppResult<&'a ModuleInfo> {
     match name {
         // Toolhelp retorna sempre l'executable principal com a primer mòdul
