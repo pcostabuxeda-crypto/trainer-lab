@@ -355,4 +355,6 @@ L'usuari confirma que funcionen dins del joc.
 
 **Monedes a 0** (truc 13): preu de venda negatiu. Mirat al codi del joc: la venda no comprova el signe, les
 estadístiques ignoren els imports ≤ 0 i en carregar la partida fa `max(0, saldo)`. Per això cal sortir al
-menú i tornar a entrar. Pendent de provar jugant.
+menú i tornar a entrar. L'usuari confirma que la venda resta monedes;
+el pas a 0 en tornar a entrar encara no s'ha vist. El truc `preu` («Puja o baixa monedes») ara admet
+imports negatius, i «Monedes a 0» resta 10⁹ per pastanaga en lloc de 10¹⁵, que era massa.

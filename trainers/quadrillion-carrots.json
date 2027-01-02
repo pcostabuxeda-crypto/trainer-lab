@@ -38,8 +38,8 @@
     },
     {
       "id": "preu",
-      "name": "Preu de cada pastanaga",
-      "description": "Posa el preu que vulguis. Torna al normal quan compres una millora de preu o reinicies el joc.",
+      "name": "Puja o baixa monedes",
+      "description": "Escriu quantes monedes val cada pastanaga que venguis: 5000 te'n suma, -5000 te'n resta. Per tornar al normal, escriu-hi el «Valor actual» que hi havia abans.",
       "category": "Diners",
       "kind": "value",
       "target": {
@@ -54,8 +54,8 @@
         "type": "f32"
       },
       "default": 1000,
-      "min": 0,
-      "max": 1000000000000
+      "min": -1000000000000000,
+      "max": 1000000000000000
     },
     {
       "id": "sort",
@@ -121,7 +121,7 @@
         "type": "f32"
       },
       "on": {
-        "freeze": -1000000000000000
+        "freeze": -1000000000
       },
       "off": "restore"
     },
