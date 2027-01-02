@@ -9,6 +9,8 @@ export type Il2cppPath = {
  */
 root: string, 
 /**
- * Camps a seguir a partir de l'objecte, l'últim és el valor
+ * Camps a seguir a partir de l'objecte, l'últim és el valor. `camp[0]` és el primer element
+ * d'una llista i `camp[*]` són tots (només per a trucs `value`). Al primer camp, `*` vol dir
+ * «la classe de l'objecte de l'arrel» (per si el nom de la classe està ofuscat).
  */
 fields: Array<string>, };

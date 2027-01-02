@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::Memory;
+use super::{Memory, pointer};
 use super::scanner::{CHUNK, USER_END, scannable};
 use crate::error::{AppError, AppResult};
 
@@ -22,7 +22,7 @@ pub(super) struct Layout {
     pub field_offset: u64,
     /// On pot ser el punter al nom dins de la classe (el primer que coincideixi)
     pub class_name: std::ops::Range<u64>,
-    /// Els noms només són a fitxers mapejats (la metadata d'IL2CPP)
+    /// Els noms solen ser a fitxers mapejats (la metadata d'IL2CPP): es busquen primer allà
     pub names_mapped_only: bool,
 }
 
@@ -37,16 +37,64 @@ const STATIC_FIELDS: std::ops::Range<u64> = 0x80..0x100;
 pub struct Il2cppPath {
     /// Camp estàtic on comença el camí: el singleton del joc
     pub root: String,
-    /// Camps a seguir a partir de l'objecte, l'últim és el valor
+    /// Camps a seguir a partir de l'objecte, l'últim és el valor. `camp[0]` és el primer element
+    /// d'una llista i `camp[*]` són tots (només per a trucs `value`). Al primer camp, `*` vol dir
+    /// «la classe de l'objecte de l'arrel» (per si el nom de la classe està ofuscat).
     pub fields: Vec<String>,
 }
 
+/// Punt de partida i offsets d'una cadena de punters.
+pub type Chain = (u64, Vec<i64>);
+/// `(classe, offset, classes acceptades)` → `(on és el punter, classe de l'objecte)`
+type StaticSlot = fn(&dyn Memory, u64, i32, &[u64]) -> Option<(u64, u64)>;
+/// Qualsevol classe (només al primer camp)
+const ANY_CLASS: &str = "*";
+/// `List<T>._items` i el primer element d'un array: no canvien entre versions d'Unity
+const LIST_ITEMS: i64 = 0x10;
+const ARRAY_DATA: i64 = 0x20;
+/// De `List<T>._items` a `List<T>._size`
+const ITEMS_TO_SIZE: u64 = 8;
+const ALL_ITEMS: &str = "[*]";
+
 impl Il2cppPath {
-    /// `(classe, camp)` de cada pas, l'arrel primer.
-    pub fn parts(&self) -> AppResult<Vec<(&str, &str)>> {
+    /// `(classe, camp, índex de la llista)` de cada pas, l'arrel primer.
+    pub fn parts(&self) -> AppResult<Vec<(&str, &str, Option<u16>)>> {
         std::iter::once(&self.root)
             .chain(&self.fields)
-            .map(|s| s.split_once('.').ok_or_else(|| AppError::InvalidValue(format!("«{s}» no és `Classe.camp`"))))
+            .enumerate()
+            .map(|(i, s)| {
+                let (class, field) = s.split_once('.').filter(|(class, _)| *class != ANY_CLASS || i == 1)?;
+                match field.strip_suffix(']').and_then(|f| f.rsplit_once('[')) {
+                    Some((list, "*")) => Some((class, list, Some(0))),
+                    Some((list, n)) => Some((class, list, Some(n.parse().ok()?))),
+                    None => Some((class, field, None)),
+                }
+            })
+            .zip(std::iter::once(&self.root).chain(&self.fields))
+            .map(|(part, s)| part.ok_or_else(|| AppError::InvalidValue(format!("«{s}» no és `Classe.camp`"))))
+            .collect()
+    }
+
+    pub fn has_all_items(&self) -> bool {
+        self.fields.iter().any(|f| f.ends_with(ALL_ITEMS))
+    }
+
+    /// Adreça del valor a cada element de `camp[*]`, a partir de la cadena del primer.
+    // shortcut: només un `[*]` per camí; per a llistes dins de llistes caldria fer-ho recursiu.
+    pub fn all_items(&self, mem: &dyn Memory, (start, offsets): &Chain) -> AppResult<Vec<u64>> {
+        let Some(list) = self.fields.iter().position(|f| f.ends_with(ALL_ITEMS)) else {
+            return Ok(vec![pointer::resolve(mem, *start, offsets)?]);
+        };
+        // Cada pas amb índex ocupa tres offsets: el camp, `_items` i l'element
+        let element = self.fields[..=list].iter().map(|f| if f.ends_with(']') { 3 } else { 1 }).sum::<usize>() - 1;
+        let mut size = [0u8; 4];
+        mem.read_bytes(pointer::resolve(mem, *start, &offsets[..element])? + ITEMS_TO_SIZE, &mut size)?;
+        let mut offsets = offsets.clone();
+        (0..i32::from_le_bytes(size) as i64)
+            .map(|i| {
+                offsets[element] = ARRAY_DATA + 8 * i;
+                pointer::resolve(mem, *start, &offsets)
+            })
             .collect()
     }
 }
@@ -83,12 +131,11 @@ pub(super) fn par_chunks(mem: &dyn Memory, regions: &[super::Region], overlap: u
 }
 
 /// Adreces dels noms a la metadata, ordenades, amb el nom que hi ha.
-pub(super) fn find_names<'a>(mem: &dyn Memory, names: &[&'a str], mapped_only: bool) -> Vec<(u64, &'a str)> {
+fn find_names<'a>(mem: &dyn Memory, names: &[&'a str], regions: &[super::Region]) -> Vec<(u64, &'a str)> {
     let needles: Vec<(Vec<u8>, &str)> = names.iter().map(|n| ([b"\0", n.as_bytes(), b"\0"].concat(), *n)).collect();
     let overlap = needles.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
     let found = std::sync::Mutex::new(Vec::new());
-    let regions: Vec<_> = mem.regions(0x10000, USER_END).into_iter().filter(|r| (r.mapped || !mapped_only) && r.committed && r.readable && !r.guard).collect();
-    par_chunks(mem, &regions, overlap, |pos, buf, stride| {
+    par_chunks(mem, regions, overlap, |pos, buf, stride| {
         for (needle, name) in &needles {
             // Primer el byte més rar (la 1a lletra), després la resta
             let hits = (0..stride.min(buf.len().saturating_sub(needle.len() - 1)))
@@ -104,13 +151,14 @@ pub(super) fn find_names<'a>(mem: &dyn Memory, names: &[&'a str], mapped_only: b
     found
 }
 
-/// Classe i offset de cada pas, recorrent el heap a la recerca de `FieldInfo`.
-pub(super) fn find_fields(mem: &dyn Memory, wanted: &[(&str, &str)], names: &[(u64, &str)], layout: &Layout) -> Vec<Option<(u64, i32)>> {
-    let mut out = vec![None; wanted.len()];
+/// Classe i offset de cada camp, recorrent el heap a la recerca de `FieldInfo`. Només n'hi pot
+/// haver més d'un amb `*`.
+fn find_fields(mem: &dyn Memory, wanted: &[(&str, &str)], names: &[(u64, &str)], layout: &Layout) -> Vec<Vec<(u64, i32)>> {
+    let mut out = vec![Vec::new(); wanted.len()];
     let (Some(first), Some(last)) = (names.first(), names.last()) else { return out };
     let mut check = |field_info: u64, name: &str| {
         for (i, (class, field)) in wanted.iter().enumerate() {
-            if *field != name || out[i].is_some() {
+            if *field != name || (*class != ANY_CLASS && !out[i].is_empty()) {
                 continue;
             }
             let Some(klass) = ptr(mem, field_info + layout.field_parent) else { continue };
@@ -121,8 +169,8 @@ pub(super) fn find_fields(mem: &dyn Memory, wanted: &[(&str, &str)], names: &[(u
                     && b[class.len()] == 0
             };
             let mut offset = [0u8; 4];
-            if layout.class_name.clone().step_by(8).any(is_class) && mem.read_bytes(field_info + layout.field_offset, &mut offset).is_ok() {
-                out[i] = Some((klass, i32::from_le_bytes(offset)));
+            if (*class == ANY_CLASS || layout.class_name.clone().step_by(8).any(is_class)) && mem.read_bytes(field_info + layout.field_offset, &mut offset).is_ok() {
+                out[i].push((klass, i32::from_le_bytes(offset)));
             }
         }
     };
@@ -147,52 +195,94 @@ pub(super) fn find_fields(mem: &dyn Memory, wanted: &[(&str, &str)], names: &[(u
     out
 }
 
-/// On és el punter del singleton: `static_fields + offset`.
-// shortcut: només arrels singleton (l'objecte és de la mateixa classe); per a altres estàtics caldria conèixer `static_fields` per versió d'IL2CPP.
-fn static_slot(mem: &dyn Memory, klass: u64, offset: i32) -> Option<u64> {
+/// On és el punter del singleton (`static_fields + offset`) i la classe de l'objecte, que ha de ser
+/// la mateixa de l'arrel o una d'`owners` (la del primer camp).
+// shortcut: si el primer camp és heretat i l'arrel és d'una altra classe no es reconeix; caldria recórrer les classes pare.
+fn static_slot(mem: &dyn Memory, klass: u64, offset: i32, owners: &[u64]) -> Option<(u64, u64)> {
     let offset = u64::try_from(offset).ok()?;
     STATIC_FIELDS.step_by(8).find_map(|o| {
         let slot = ptr(mem, klass + o)?.checked_add(offset)?;
-        let object = ptr(mem, slot)?;
-        (object != 0 && ptr(mem, object) == Some(klass)).then_some(slot)
+        let object = ptr(mem, slot).filter(|object| *object != 0)?;
+        let class = ptr(mem, object)?;
+        (class == klass || owners.contains(&class)).then_some((slot, class))
     })
 }
 
 /// Punt de partida i offsets de la cadena. Car: uns segons sobre tota la memòria del joc.
-pub fn resolve(mem: &dyn Memory, path: &Il2cppPath) -> AppResult<(u64, Vec<i64>)> {
-    resolve_with(mem, path, &LAYOUT, static_slot)
+pub fn resolve(mem: &dyn Memory, path: &Il2cppPath) -> AppResult<Chain> {
+    resolve_all(mem, &[path]).remove(0)
+}
+
+/// Com [`resolve`], però tots els camins en una sola passada per la memòria.
+pub fn resolve_all(mem: &dyn Memory, paths: &[&Il2cppPath]) -> Vec<AppResult<Chain>> {
+    resolve_all_with(mem, paths, &LAYOUT, static_slot)
 }
 
 /// El mateix per a IL2CPP i Mono: canvien les estructures i com es troba el camp estàtic.
-pub(super) fn resolve_with(
+pub(super) fn resolve_all_with(
     mem: &dyn Memory,
-    path: &Il2cppPath,
+    paths: &[&Il2cppPath],
     layout: &Layout,
-    static_slot: fn(&dyn Memory, u64, i32) -> Option<u64>,
-) -> AppResult<(u64, Vec<i64>)> {
-    if mem.pointer_size() != 8 {
-        return Err(AppError::InvalidValue("els camins per noms de Unity només funcionen en jocs de 64 bits".into()));
+    static_slot: StaticSlot,
+) -> Vec<AppResult<Chain>> {
+    if paths.is_empty() {
+        return Vec::new();
     }
-    let wanted = path.parts()?;
+    if mem.pointer_size() != 8 {
+        let error = AppError::InvalidValue("els camins per noms de Unity només funcionen en jocs de 64 bits".into());
+        return vec![Err(error); paths.len()];
+    }
+    let parts: Vec<_> = paths.iter().map(|p| p.parts()).collect();
+    let mut wanted: Vec<(&str, &str)> = parts.iter().flatten().flatten().map(|(class, field, _)| (*class, *field)).collect();
+    wanted.sort_unstable();
+    wanted.dedup();
     let mut names: Vec<&str> = wanted.iter().map(|(_, f)| *f).collect();
     names.sort_unstable();
     names.dedup();
-    let found = find_fields(mem, &wanted, &find_names(mem, &names, layout.names_mapped_only), layout);
-    let not_loaded = |name: &str| AppError::InvalidValue(format!("Encara no s'ha carregat {name}: entra a la partida i torna-ho a provar."));
-    let mut steps = Vec::with_capacity(found.len());
-    for (f, (class, field)) in found.iter().zip(&wanted) {
-        steps.push(f.ok_or_else(|| not_loaded(&format!("{class}.{field}")))?);
+    let mut regions = mem.regions(0x10000, USER_END);
+    regions.retain(|r| r.committed && r.readable && !r.guard);
+    let mapped: Vec<_> = regions.iter().copied().filter(|r| r.mapped || !layout.names_mapped_only).collect();
+    let mut at = find_names(mem, &names, &mapped);
+    // Si la metadata està xifrada al disc, el joc la té desxifrada a memòria privada, tota junta: el
+    // nom més llarg diu on és, i la resta només es busquen allà (són molts GB).
+    if layout.names_mapped_only && names.iter().any(|n| !at.iter().any(|(_, found)| found == n)) {
+        let longest: Vec<&str> = names.iter().copied().max_by_key(|n| n.len()).into_iter().collect();
+        let hits = find_names(mem, &longest, &regions);
+        regions.retain(|r| hits.iter().any(|(at, _)| (r.base..r.end()).contains(at)));
+        at = find_names(mem, &names, &regions);
     }
-    let (klass, offset) = steps[0];
-    let slot = static_slot(mem, klass, offset).ok_or_else(|| not_loaded(&path.root))?;
-    Ok((slot, steps[1..].iter().map(|(_, o)| *o as i64).collect()))
+    let found = find_fields(mem, &wanted, &at, layout);
+    let field = |class: &str, field: &str| wanted.binary_search(&(class, field)).map_or(&[][..], |i| &found[i]);
+    let not_loaded = |name: &str| AppError::InvalidValue(format!("Encara no s'ha carregat {name}: entra a la partida i torna-ho a provar."));
+
+    let mut slots = std::collections::BTreeMap::new();
+    let mut resolve_one = |path: &Il2cppPath, parts: &[(&str, &str, Option<u16>)]| -> AppResult<Chain> {
+        let steps: Vec<_> = parts.iter().map(|(class, name, _)| field(class, name)).collect();
+        if let Some(i) = steps.iter().position(|s| s.is_empty()) {
+            return Err(not_loaded(&format!("{}.{}", parts[i].0, parts[i].1)));
+        }
+        let (klass, offset) = steps[0][0];
+        let owners: Vec<u64> = steps.get(1).into_iter().flat_map(|s| s.iter().map(|(class, _)| *class)).collect();
+        let slot = slots.entry((klass, offset, owners.clone())).or_insert_with(|| static_slot(mem, klass, offset, &owners));
+        let (slot, object_class) = slot.ok_or_else(|| not_loaded(&path.root))?;
+        let mut offsets = Vec::new();
+        for (step, (_, _, index)) in steps.iter().zip(parts).skip(1) {
+            let (_, offset) = step.iter().find(|(class, _)| *class == object_class).unwrap_or(&step[0]);
+            offsets.push(*offset as i64);
+            if let Some(i) = index {
+                offsets.extend([LIST_ITEMS, ARRAY_DATA + 8 * *i as i64]);
+            }
+        }
+        Ok((slot, offsets))
+    };
+    paths.iter().zip(parts).map(|(path, parts)| resolve_one(path, &parts?)).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::memory::fake::FakeMemory;
-    use crate::memory::{Region, WriteMode, pointer};
+    use crate::memory::{Region, WriteMode};
 
     /// Metadata mapejada + heap, com en un joc de debò.
     struct Game {
@@ -274,6 +364,52 @@ mod tests {
         let (start, offsets) = resolve(&g, &path()).unwrap();
         assert_eq!((start, offsets.as_slice()), (HEAP + 0x608, [0x30, 0x48, 0x10].as_slice()));
         assert_eq!(pointer::resolve(&g, start, &offsets).unwrap(), HEAP + 0x910);
+    }
+
+    /// La metadata al heap (xifrada al disc), l'arrel és un objecte d'una altra classe amb el nom
+    /// ofuscat, i el valor és dins del segon element d'una llista.
+    #[test]
+    fn follows_private_names_an_obfuscated_root_class_and_a_list() {
+        let m = FakeMemory::new(META, 0x1000, 8);
+        for (at, s) in [(0x10u64, "Game"), (0x20, "World"), (0x30, "bl"), (0x40, "tools"), (0x50, "Tool"), (0x60, "damage"), (0x70, "Other")] {
+            m.put(META + at, s.as_bytes());
+        }
+        let (game, world, tool, other) = (META + 0x100, META + 0x200, META + 0x300, META + 0x400);
+        let field = |at: u64, name: u64, klass: u64, offset: i32| {
+            m.put_ptr(META + at, META + name);
+            m.put_ptr(META + at + FIELD_PARENT, klass);
+            m.put(META + at + FIELD_OFFSET, &offset.to_le_bytes());
+        };
+        for (class, name) in [(game, 0x10), (world, 0x30), (tool, 0x50), (other, 0x70)] {
+            m.put_ptr(class + CLASS_NAME, META + name);
+        }
+        field(0x500, 0x20, game, 8);
+        field(0x520, 0x40, other, 0x99); // abans que el bo: `*` ha de triar per la classe de l'objecte
+        field(0x540, 0x40, world, 0x18);
+        field(0x560, 0x60, tool, 0x1C);
+        m.put_ptr(game + 0x98, META + 0x600);
+        let (object, list, array, second) = (META + 0x700, META + 0x800, META + 0x900, META + 0xA00);
+        m.put_ptr(META + 0x608, object);
+        m.put_ptr(object, world);
+        m.put_ptr(object + 0x18, list);
+        m.put_ptr(list + 0x10, array);
+        m.put_ptr(array + 0x28, second);
+        let first = META + 0xB00;
+        m.put_ptr(array + 0x20, first);
+        m.put(list + 0x18, &2i32.to_le_bytes());
+
+        let damage = Il2cppPath { root: "Game.World".into(), fields: vec!["*.tools[1]".into(), "Tool.damage".into()] };
+        let missing = Il2cppPath { root: "Game.World".into(), fields: vec!["*.nope".into()] };
+        let found = resolve_all(&m, &[&missing, &damage]);
+        assert!(found[0].is_err(), "un camí dolent no espatlla els altres");
+        let (start, offsets) = found[1].as_ref().unwrap();
+        assert_eq!(pointer::resolve(&m, *start, offsets).unwrap(), second + 0x1C);
+        let all = Il2cppPath { root: "Game.World".into(), fields: vec!["*.tools[*]".into(), "Tool.damage".into()] };
+        assert_eq!(all.all_items(&m, &resolve(&m, &all).unwrap()).unwrap(), [first + 0x1C, second + 0x1C]);
+        assert_eq!(damage.all_items(&m, found[1].as_ref().unwrap()).unwrap(), [second + 0x1C], "sense `[*]`, només el seu");
+        for bad in ["Tool.x[a]", "*.x"] {
+            assert!(Il2cppPath { root: "Game.World".into(), fields: vec!["*.tools".into(), bad.into()] }.parts().is_err(), "{bad}");
+        }
     }
 
     #[test]
