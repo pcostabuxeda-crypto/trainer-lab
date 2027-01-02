@@ -104,6 +104,28 @@
       "max": 1000000000000
     },
     {
+      "id": "monedes-zero",
+      "name": "Monedes a 0",
+      "description": "Apaga «Pastanagues d'or», activa això i ven una pastanaga: el saldo quedarà en negatiu. Després apaga-ho, surt al menú i torna a entrar: el joc el posa a 0.",
+      "category": "Diners",
+      "kind": "toggle",
+      "target": {
+        "address": {
+          "il2cpp": {
+            "root": "Game.<World>k__BackingField",
+            "fields": [
+              "*.<CarrotSellPrice>k__BackingField"
+            ]
+          }
+        },
+        "type": "f32"
+      },
+      "on": {
+        "freeze": -1000000000000000
+      },
+      "off": "restore"
+    },
+    {
       "id": "mans-mal",
       "name": "Força",
       "description": "Com més força, menys cops per arrencar cada pastanaga.",

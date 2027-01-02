@@ -352,3 +352,7 @@ Trainer nou amb 12 trucs (`trainers/quadrillion-carrots.json`): preu de venda, s
 **Verificat** contra el joc obert: els 12 valors es llegeixen, aguanten 0,7 s i es restauren.
 L'usuari confirma que funcionen dins del joc.
 **Pendent**: provar el localitzador nou amb Moon Sweepers, Lost Bitcoin i MineMergeMatic oberts.
+
+**Monedes a 0** (truc 13): preu de venda negatiu. Mirat al codi del joc: la venda no comprova el signe, les
+estadístiques ignoren els imports ≤ 0 i en carregar la partida fa `max(0, saldo)`. Per això cal sortir al
+menú i tornar a entrar. Pendent de provar jugant.
